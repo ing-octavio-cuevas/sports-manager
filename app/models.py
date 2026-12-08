@@ -37,6 +37,7 @@ class Torneo(Base):
     horas_limite_asistencia = Column(Integer, nullable=True)
     asistencia_minima_porcentaje = Column(Float, nullable=True, default=None)
     mostrar_asistencia_publica = Column(Boolean, default=False)
+    monto_arbitraje = Column(Numeric(10, 2), nullable=True)  # Monto propuesto de arbitraje por equipo y por partido
 
     # Relaciones
     anfitrion = relationship("Anfitrion", back_populates="torneos")
@@ -54,6 +55,7 @@ class TorneoUbicacion(Base):
     nombre = Column(String(500), nullable=True)
     ubicacion = Column(String(500), nullable=True)
     direccion = Column(String(500), nullable=True)
+    imagen = Column(String(500), nullable=True)
 
     # Relación inversa
     torneo = relationship("Torneo", back_populates="ubicaciones")

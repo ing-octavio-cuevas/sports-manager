@@ -1,10 +1,13 @@
+from typing import Optional
+from datetime import datetime
+from sqlalchemy import or_
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.database import get_db
-from app.models import Torneo, TorneoUbicacion, Partido, Jornada, Equipo, Jugador
+from app.models import Torneo, TorneoUbicacion, Partido, Jornada, Equipo, Jugador, PartidoArbitraje
 from fastapi.security import HTTPAuthorizationCredentials
 from app.auth import require_role, get_current_user
 from app.config import ROL_ANFITRION, ROL_JUGADOR
@@ -24,6 +27,7 @@ from app.schemas import (
     JugadorResumenPublico,
     ResultadosEquipoPublicoResponse,
     RolActivoResponse,
+    PagosResponse,
 )
 
 router = APIRouter(prefix="/torneos", tags=["Torneos"])
@@ -322,6 +326,42 @@ def update_ubicacion(torneo_id: int, ubicacion_id: int, ubicacion_data: TorneoUb
         raise HTTPException(status_code=404, detail="Ubicación no encontrada")
     for field, value in ubicacion_data.model_dump(exclude_unset=True).items():
         setattr(ubicacion, field, value)
+    db.commit()
+    db.refresh(ubicacion)
+    return ubicacion
+
+
+@router.post("/{torneo_id}/ubicaciones/{ubicacion_id}/imagen", response_model=TorneoUbicacionResponse)
+def upload_ubicacion_imagen(torneo_id: int, ubicacion_id: int, imagen: UploadFile = File(...), db: Session = Depends(get_db), usuario=Depends(require_role(ROL_ANFITRION))):
+    """Subir imagen de una ubicación a S3. Elimina la imagen anterior si existe."""
+    torneo = db.query(Torneo).filter(Torneo.id == torneo_id).first()
+    if not torneo:
+        raise HTTPException(status_code=404, detail="Torneo no encontrado")
+    _verificar_acceso_torneo(torneo, usuario)
+    ubicacion = db.query(TorneoUbicacion).filter(
+        TorneoUbicacion.id == ubicacion_id,
+        TorneoUbicacion.torneo_id == torneo_id,
+    ).first()
+    if not ubicacion:
+        raise HTTPException(status_code=404, detail="Ubicación no encontrada")
+    ext = os.path.splitext(imagen.filename)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXT:
+        raise HTTPException(status_code=400, detail=f"Formato no permitido. Usa: {', '.join(ALLOWED_IMAGE_EXT)}")
+    content = imagen.file.read()
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=400, detail="El archivo excede el límite de 5 MB")
+    s3 = boto3.client("s3", region_name=S3_REGION)
+    # Eliminar imagen anterior de S3 si existe
+    if ubicacion.imagen and S3_URL_BASE and S3_URL_BASE in ubicacion.imagen:
+        old_key = ubicacion.imagen.replace(f"{S3_URL_BASE}/", "")
+        try:
+            s3.delete_object(Bucket=S3_BUCKET, Key=old_key)
+        except Exception:
+            pass
+    filename = f"ubicacion_{ubicacion_id}_{uuid.uuid4().hex[:8]}{ext}"
+    s3_key = f"anfitrion_{torneo.anfitrion_id}/torneo_{torneo_id}/{filename}"
+    s3.put_object(Bucket=S3_BUCKET, Key=s3_key, Body=content, ContentType=imagen.content_type)
+    ubicacion.imagen = f"{S3_URL_BASE}/{s3_key}"
     db.commit()
     db.refresh(ubicacion)
     return ubicacion
@@ -721,6 +761,7 @@ def get_torneo_resumen(request: Request, torneo_id: int, db: Session = Depends(g
                     ubicacion_nombre=ubic.nombre if ubic else None,
                     ubicacion_direccion=ubic.direccion if ubic else None,
                     ubicacion_url=ubic.ubicacion if ubic else None,
+                    ubicacion_imagen=ubic.imagen if ubic else None,
                 ))
             rol = RolJornada(
                 jornada_numero=jornada_r.numero,
@@ -813,13 +854,120 @@ def get_rol_activo(torneo_id: int, db: Session = Depends(get_db), usuario=Depend
                 "estatus": p.estatus,
                 "puntos_local": p.puntos_local or 0,
                 "puntos_visitante": p.puntos_visitante or 0,
-                "cancha": {"id": u.id, "nombre": u.nombre, "direccion": u.direccion, "url": u.ubicacion} if u else None,
+                "cancha": {"id": u.id, "nombre": u.nombre, "direccion": u.direccion, "url": u.ubicacion, "imagen": u.imagen} if u else None,
                 "local": _equipo(p.equipo_local_id),
                 "visitante": _equipo(p.equipo_visitante_id),
             })
         resultado.append({"jornada_id": j.id, "numero": j.numero, "fecha": j.fecha, "partidos": lista})
     return {"torneo_id": torneo_id, "jornadas": resultado}
 
+@router.get("/{torneo_id}/pagos", response_model=PagosResponse)
+def get_pagos(torneo_id: int, equipo_id: Optional[int] = None, db: Session = Depends(get_db), usuario=Depends(_usuario_rol_activo)):
+    """Pagos pagados y pendientes de un equipo del torneo (inscripción y arbitrajes)."""
+    torneo = db.query(Torneo).filter(Torneo.id == torneo_id).first()
+    if not torneo:
+        raise HTTPException(status_code=404, detail="Torneo no encontrado")
+    es_anfitrion = usuario.anfitrion_id is not None and usuario.anfitrion_id == torneo.anfitrion_id
+    if es_anfitrion:
+        if equipo_id is None:
+            raise HTTPException(status_code=400, detail="equipo_id es obligatorio para el anfitrión")
+        equipo = db.query(Equipo).filter(Equipo.id == equipo_id, Equipo.torneo_id == torneo_id).first()
+        if not equipo:
+            raise HTTPException(status_code=404, detail="Equipo no encontrado")
+    else:
+        propios = [
+            fila[0] for fila in (
+                db.query(Equipo.id)
+                .join(Jugador, Jugador.equipo_id == Equipo.id)
+                .filter(
+                    Jugador.usuario_id == usuario.id,
+                    Jugador.estatus == True,
+                    Equipo.torneo_id == torneo_id,
+                    Equipo.estatus == True,
+                )
+                .order_by(Equipo.id.asc())
+                .all()
+            )
+        ]
+        if not propios:
+            raise HTTPException(status_code=403, detail="No tienes acceso a este torneo")
+        if equipo_id is not None and equipo_id not in propios:
+            raise HTTPException(status_code=403, detail="No tienes acceso a este equipo")
+        equipo = db.query(Equipo).filter(Equipo.id == (equipo_id if equipo_id is not None else propios[0])).first()
+    equipos_map = {e.id: e for e in db.query(Equipo).filter(Equipo.torneo_id == torneo_id).all()}
+    pagados = []
+    pendientes = []
+    # Inscripción: monto_pagado hace de monto esperado, igual que en el dashboard
+    if equipo.monto_pagado:
+        if equipo.inscripcion_pagada:
+            pagados.append({
+                "id": -equipo.id,
+                "concepto": "Inscripción",
+                "monto": float(equipo.monto_pagado),
+                "fecha_pago": equipo.fecha_pago_inscripcion,
+                "metodo": None,
+                "partido": None,
+            })
+        else:
+            pendientes.append({"id": -equipo.id, "concepto": "Inscripción", "monto": float(equipo.monto_pagado), "partido": None})
+    # Arbitrajes del equipo en partidos de este torneo (solo si el equipo sigue siendo local o visitante)
+    filas = (
+        db.query(PartidoArbitraje, Partido, Jornada)
+        .join(Partido, Partido.id == PartidoArbitraje.partido_id)
+        .join(Jornada, Jornada.id == Partido.jornada_id)
+        .filter(
+            PartidoArbitraje.equipo_id == equipo.id,
+            Jornada.torneo_id == torneo_id,
+            or_(Partido.equipo_local_id == equipo.id, Partido.equipo_visitante_id == equipo.id),
+        )
+        .all()
+    )
+    for a, p, j in filas:
+        monto_base = a.monto if a.monto is not None else torneo.monto_arbitraje
+        if monto_base is None:
+            continue
+        monto = float(monto_base)
+        rival_id = p.equipo_visitante_id if p.equipo_local_id == equipo.id else p.equipo_local_id
+        rival = equipos_map.get(rival_id)
+        partido = {
+            "partido_id": p.id,
+            "jornada": j.numero,
+            "rival": rival.nombre if rival else "Desconocido",
+            "fecha_hora": p.fecha_hora,
+        }
+        if a.pagado:
+            pagados.append({
+                "id": a.id,
+                "concepto": "Arbitraje",
+                "monto": monto,
+                "fecha_pago": a.fecha_pago,
+                "metodo": None,
+                "partido": partido,
+            })
+        else:
+            pendientes.append({"id": a.id, "concepto": "Arbitraje", "monto": monto, "partido": partido})
+    # Pendientes: por fecha del partido ascendente; sin partido (o sin fecha) al final
+    pendientes.sort(key=lambda x: (
+        x["partido"] is None,
+        x["partido"] is None or x["partido"]["fecha_hora"] is None,
+        x["partido"]["fecha_hora"] if x["partido"] and x["partido"]["fecha_hora"] else datetime.min,
+        x["id"],
+    ))
+    # Pagados: por fecha_pago descendente; sin fecha al final
+    pagados.sort(key=lambda x: x["id"])
+    pagados.sort(key=lambda x: x["fecha_pago"] or datetime.min, reverse=True)
+    pagados.sort(key=lambda x: x["fecha_pago"] is None)
+    return {
+        "torneo_id": torneo_id,
+        "equipo_id": equipo.id,
+        "moneda": "MXN",
+        "resumen": {
+            "total_pagado": round(sum(x["monto"] for x in pagados), 2),
+            "total_pendiente": round(sum(x["monto"] for x in pendientes), 2),
+        },
+        "pagados": pagados,
+        "pendientes": pendientes,
+    }
 @router.get("/{torneo_id}/dashboard")
 def get_torneo_dashboard(torneo_id: int, db: Session = Depends(get_db), usuario=Depends(require_role(ROL_ANFITRION))):
     """Dashboard completo del torneo para el anfitrión (KPIs, tabla, actividad, finanzas, asistencias)."""
@@ -993,8 +1141,11 @@ def get_torneo_dashboard(torneo_id: int, db: Session = Depends(get_db), usuario=
     for a in arbitrajes:
         if a.partido_id in partidos_torneo_ids:
             arb_torneo.append(a)
-    ingresos_arbitrajes = sum(float(a.monto) for a in arb_torneo if a.pagado and a.monto)
-    pendientes_arbitrajes = sum(float(a.monto) for a in arb_torneo if not a.pagado and a.monto)
+    def _monto_arb(a):
+        base = a.monto if a.monto is not None else torneo.monto_arbitraje
+        return float(base) if base is not None else 0.0
+    ingresos_arbitrajes = sum(_monto_arb(a) for a in arb_torneo if a.pagado)
+    pendientes_arbitrajes = sum(_monto_arb(a) for a in arb_torneo if not a.pagado)
     # Pendientes de inscripción
     pendientes_inscripcion = sum(float(e.monto_pagado) for e in equipos if not e.inscripcion_pagada and e.monto_pagado)
 

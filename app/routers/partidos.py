@@ -22,13 +22,15 @@ def create_partido(partido: PartidoCreate, db: Session = Depends(get_db), usuari
         torneo = db.query(Torneo).filter(Torneo.id == partido.torneo_id).first()
         if not torneo or torneo.anfitrion_id != usuario.anfitrion_id:
             raise HTTPException(status_code=403, detail="No tienes acceso a este recurso")
-    db_partido = Partido(**partido.model_dump())
+    torneo_partido = db.query(Torneo).filter(Torneo.id == partido.torneo_id).first()
+    monto = partido.monto_arbitraje if partido.monto_arbitraje is not None else (torneo_partido.monto_arbitraje if torneo_partido else None)
+    db_partido = Partido(**partido.model_dump(exclude={"monto_arbitraje"}))
     db.add(db_partido)
     db.flush()  # Obtener el id del partido sin hacer commit
 
     # Crear arbitraje para equipo local y visitante
     for equipo_id in [partido.equipo_local_id, partido.equipo_visitante_id]:
-        arbitraje = PartidoArbitraje(partido_id=db_partido.id, equipo_id=equipo_id)
+        arbitraje = PartidoArbitraje(partido_id=db_partido.id, equipo_id=equipo_id, monto=monto)
         db.add(arbitraje)
 
     db.commit()
@@ -53,6 +55,9 @@ def create_partidos_bulk(data: PartidoBulkCreate, db: Session = Depends(get_db),
     if ROL_ANFITRION in usuario.roles and ROL_JUGADOR not in usuario.roles and usuario.anfitrion_id:
         if not torneo or torneo.anfitrion_id != usuario.anfitrion_id:
             raise HTTPException(status_code=403, detail="No tienes acceso a este recurso")
+
+    # Monto del rol: el elegido por el anfitrión o, si no viene, el del torneo
+    monto = data.monto_arbitraje if data.monto_arbitraje is not None else (torneo.monto_arbitraje if torneo else None)
 
     partidos_creados = []
     for item in data.partidos:
@@ -84,7 +89,7 @@ def create_partidos_bulk(data: PartidoBulkCreate, db: Session = Depends(get_db),
 
         # Crear arbitrajes
         for equipo_id in [item.equipo_local_id, item.equipo_visitante_id]:
-            arbitraje = PartidoArbitraje(partido_id=db_partido.id, equipo_id=equipo_id)
+            arbitraje = PartidoArbitraje(partido_id=db_partido.id, equipo_id=equipo_id, monto=monto)
             db.add(arbitraje)
 
         partidos_creados.append(db_partido)

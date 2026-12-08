@@ -43,6 +43,7 @@ class TorneoUbicacionResponse(BaseModel):
     nombre: Optional[str]
     ubicacion: Optional[str]
     direccion: Optional[str]
+    imagen: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -62,6 +63,14 @@ class TorneoCreate(BaseModel):
     horas_limite_asistencia: Optional[int] = None
     asistencia_minima_porcentaje: Optional[float] = None
     mostrar_asistencia_publica: Optional[bool] = False
+    monto_arbitraje: Optional[float] = None
+
+    @field_validator("monto_arbitraje")
+    @classmethod
+    def monto_arbitraje_no_negativo(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("El monto de arbitraje no puede ser negativo")
+        return v
 
 
 class TorneoUpdate(BaseModel):
@@ -77,6 +86,14 @@ class TorneoUpdate(BaseModel):
     horas_limite_asistencia: Optional[int] = None
     asistencia_minima_porcentaje: Optional[float] = None
     mostrar_asistencia_publica: Optional[bool] = None
+    monto_arbitraje: Optional[float] = None
+
+    @field_validator("monto_arbitraje")
+    @classmethod
+    def monto_arbitraje_no_negativo(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("El monto de arbitraje no puede ser negativo")
+        return v
 
     @field_validator("fecha_inicio_asistencias", mode="before")
     @classmethod
@@ -101,6 +118,7 @@ class TorneoResponse(BaseModel):
     horas_limite_asistencia: Optional[int]
     asistencia_minima_porcentaje: Optional[float]
     mostrar_asistencia_publica: bool
+    monto_arbitraje: Optional[float] = None
     anfitrion: AnfitrionResponse
     ubicaciones: list[TorneoUbicacionResponse] = []
 
@@ -278,6 +296,14 @@ class PartidoCreate(BaseModel):
     estatus: Optional[str] = None
     tipo: Optional[str] = None
     observaciones: Optional[str] = None
+    monto_arbitraje: Optional[float] = None  # Si no viene, se usa el monto del torneo
+
+    @field_validator("monto_arbitraje")
+    @classmethod
+    def monto_arbitraje_no_negativo(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("El monto de arbitraje no puede ser negativo")
+        return v
 
 
 class PartidoUpdate(BaseModel):
@@ -685,6 +711,14 @@ class PartidoBulkItem(BaseModel):
 class PartidoBulkCreate(BaseModel):
     jornada_id: int
     partidos: list[PartidoBulkItem]
+    monto_arbitraje: Optional[float] = None  # Monto de arbitraje del rol; si no viene, se usa el del torneo
+
+    @field_validator("monto_arbitraje")
+    @classmethod
+    def monto_arbitraje_no_negativo(cls, v):
+        if v is not None and v < 0:
+            raise ValueError("El monto de arbitraje no puede ser negativo")
+        return v
 
 
 class PartidoBulkResponse(BaseModel):
@@ -752,6 +786,7 @@ class PartidoRolItem(BaseModel):
     ubicacion_nombre: Optional[str] = None
     ubicacion_direccion: Optional[str] = None
     ubicacion_url: Optional[str] = None
+    ubicacion_imagen: Optional[str] = None
 
 
 class RolJornada(BaseModel):
@@ -912,6 +947,7 @@ class RolActivoCancha(BaseModel):
     nombre: Optional[str] = None
     direccion: Optional[str] = None
     url: Optional[str] = None
+    imagen: Optional[str] = None
 
 
 class RolActivoEquipo(BaseModel):
@@ -942,3 +978,31 @@ class RolActivoJornada(BaseModel):
 class RolActivoResponse(BaseModel):
     torneo_id: int
     jornadas: list[RolActivoJornada] = []
+
+class PagoPartido(BaseModel):
+    partido_id: int
+    jornada: Optional[int] = None
+    rival: str
+    fecha_hora: Optional[datetime] = None
+class PagoPagado(BaseModel):
+    id: int
+    concepto: str
+    monto: float
+    fecha_pago: Optional[datetime] = None
+    metodo: Optional[str] = None
+    partido: Optional[PagoPartido] = None
+class PagoPendiente(BaseModel):
+    id: int
+    concepto: str
+    monto: float
+    partido: Optional[PagoPartido] = None
+class PagosResumen(BaseModel):
+    total_pagado: float = 0
+    total_pendiente: float = 0
+class PagosResponse(BaseModel):
+    torneo_id: int
+    equipo_id: Optional[int] = None
+    moneda: str = "MXN"
+    resumen: PagosResumen
+    pagados: list[PagoPagado] = []
+    pendientes: list[PagoPendiente] = []
