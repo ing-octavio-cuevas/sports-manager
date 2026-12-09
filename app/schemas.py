@@ -991,11 +991,13 @@ class PagoPagado(BaseModel):
     fecha_pago: Optional[datetime] = None
     metodo: Optional[str] = None
     partido: Optional[PagoPartido] = None
+    observaciones: Optional[str] = None
 class PagoPendiente(BaseModel):
     id: int
     concepto: str
     monto: float
     partido: Optional[PagoPartido] = None
+    observaciones: Optional[str] = None
 class PagosResumen(BaseModel):
     total_pagado: float = 0
     total_pendiente: float = 0

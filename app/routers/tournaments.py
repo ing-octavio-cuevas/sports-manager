@@ -907,9 +907,10 @@ def get_pagos(torneo_id: int, equipo_id: Optional[int] = None, db: Session = Dep
                 "fecha_pago": equipo.fecha_pago_inscripcion,
                 "metodo": None,
                 "partido": None,
+                "observaciones": None,
             })
         else:
-            pendientes.append({"id": -equipo.id, "concepto": "Inscripción", "monto": float(equipo.monto_pagado), "partido": None})
+            pendientes.append({"id": -equipo.id, "concepto": "Inscripción", "monto": float(equipo.monto_pagado), "partido": None, "observaciones": None})
     # Arbitrajes del equipo en partidos de este torneo (solo si el equipo sigue siendo local o visitante)
     filas = (
         db.query(PartidoArbitraje, Partido, Jornada)
@@ -943,9 +944,10 @@ def get_pagos(torneo_id: int, equipo_id: Optional[int] = None, db: Session = Dep
                 "fecha_pago": a.fecha_pago,
                 "metodo": None,
                 "partido": partido,
+                "observaciones": a.observaciones,
             })
         else:
-            pendientes.append({"id": a.id, "concepto": "Arbitraje", "monto": monto, "partido": partido})
+            pendientes.append({"id": a.id, "concepto": "Arbitraje", "monto": monto, "partido": partido, "observaciones": a.observaciones})
     # Pendientes: por fecha del partido ascendente; sin partido (o sin fecha) al final
     pendientes.sort(key=lambda x: (
         x["partido"] is None,
