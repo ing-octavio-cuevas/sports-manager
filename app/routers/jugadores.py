@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 import os
 import uuid
 
 from app.database import get_db
-from app.models import Jugador, Equipo, Torneo, Partido, Usuario
+from app.models import Jugador, Equipo, Torneo, Partido, Usuario, EventoAuditoria
 from app.schemas import JugadorCreate, JugadorUpdate, JugadorResponse
 from app.auth import require_role, get_current_user
 from app.config import ROL_ANFITRION, ROL_JUGADOR
@@ -427,10 +428,51 @@ def update_jugador(jugador_id: int, jugador_data: JugadorUpdate, db: Session = D
     if jugador.usuario_id:
         usuario_jugador = db.query(Usuario).filter(Usuario.id == jugador.usuario_id).first()
         if usuario_jugador:
-            if email:
-                usuario_jugador.email = email
-            if celular:
-                usuario_jugador.celular = celular
+            usuario_destino = None
+            if celular and celular != usuario_jugador.celular:
+                usuario_destino = db.query(Usuario).filter(
+                    Usuario.celular == celular,
+                    Usuario.id != usuario_jugador.id,
+                ).first()
+
+            if usuario_destino:
+                # El celular ya pertenece a otro usuario: vincular el jugador a ese usuario
+                equipo_actual = db.query(Equipo).filter(Equipo.id == jugador.equipo_id).first()
+                jugadores_del_usuario = db.query(Jugador).filter(
+                    Jugador.usuario_id == usuario_destino.id,
+                    Jugador.id != jugador.id,
+                ).all()
+                for j in jugadores_del_usuario:
+                    equipo_j = db.query(Equipo).filter(Equipo.id == j.equipo_id).first()
+                    if equipo_j and equipo_actual and equipo_j.torneo_id == equipo_actual.torneo_id:
+                        raise HTTPException(status_code=400, detail="Este usuario ya tiene un jugador en este torneo")
+                if "jugador" not in usuario_destino.roles:
+                    roles_actuales = list(usuario_destino.roles)
+                    roles_actuales.append("jugador")
+                    usuario_destino.rol = ",".join(roles_actuales)
+                jugador.usuario_id = usuario_destino.id
+                db.flush()
+
+                # Borrar el usuario anterior solo si es un huérfano creado en el mismo registro
+                otros_jugadores = db.query(Jugador).filter(Jugador.usuario_id == usuario_jugador.id).count()
+                referencias = db.query(EventoAuditoria).filter(EventoAuditoria.usuario_id == usuario_jugador.id).count()
+                es_huerfano = (
+                    otros_jugadores == 0
+                    and referencias == 0
+                    and list(usuario_jugador.roles) == ["jugador"]
+                    and usuario_jugador.requiere_cambio_password is True
+                )
+                if es_huerfano:
+                    try:
+                        with db.begin_nested():
+                            db.delete(usuario_jugador)
+                    except IntegrityError:
+                        pass
+            else:
+                if email:
+                    usuario_jugador.email = email
+                if celular:
+                    usuario_jugador.celular = celular
 
     for field, value in update_data.items():
         setattr(jugador, field, value)
