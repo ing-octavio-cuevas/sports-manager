@@ -963,6 +963,7 @@ def get_pagos(torneo_id: int, equipo_id: Optional[int] = None, db: Session = Dep
         "torneo_id": torneo_id,
         "equipo_id": equipo.id,
         "moneda": "MXN",
+        "monto_arbitraje": float(torneo.monto_arbitraje) if torneo.monto_arbitraje is not None else None,
         "resumen": {
             "total_pagado": round(sum(x["monto"] for x in pagados), 2),
             "total_pendiente": round(sum(x["monto"] for x in pendientes), 2),

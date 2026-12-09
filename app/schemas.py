@@ -1013,6 +1013,7 @@ class PagosResponse(BaseModel):
     torneo_id: int
     equipo_id: Optional[int] = None
     moneda: str = "MXN"
+    monto_arbitraje: Optional[float] = None
     resumen: PagosResumen
     pagados: list[PagoPagado] = []
     pendientes: list[PagoPendiente] = []
