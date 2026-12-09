@@ -24,6 +24,8 @@ def create_equipo(equipo: EquipoCreate, db: Session = Depends(get_db), usuario=D
     if existe:
         raise HTTPException(status_code=400, detail="Ya existe un equipo con ese nombre en este torneo")
     db_equipo = Equipo(**equipo.model_dump())
+    if not db_equipo.inscripcion_pagada:
+        db_equipo.metodo = None
     db.add(db_equipo)
     db.commit()
     db.refresh(db_equipo)
@@ -162,6 +164,8 @@ def update_equipo(equipo_id: int, equipo_data: EquipoUpdate, db: Session = Depen
         raise HTTPException(status_code=404, detail="Equipo no encontrado")
     for field, value in equipo_data.model_dump(exclude_unset=True).items():
         setattr(equipo, field, value)
+    if not equipo.inscripcion_pagada:
+        equipo.metodo = None
     db.commit()
     db.refresh(equipo)
     return equipo

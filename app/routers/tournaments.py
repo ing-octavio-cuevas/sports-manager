@@ -905,12 +905,12 @@ def get_pagos(torneo_id: int, equipo_id: Optional[int] = None, db: Session = Dep
                 "concepto": "Inscripción",
                 "monto": float(equipo.monto_pagado),
                 "fecha_pago": equipo.fecha_pago_inscripcion,
-                "metodo": None,
+                "metodo": equipo.metodo,
                 "partido": None,
-                "observaciones": None,
+                "observaciones": equipo.observaciones,
             })
         else:
-            pendientes.append({"id": -equipo.id, "concepto": "Inscripción", "monto": float(equipo.monto_pagado), "partido": None, "observaciones": None})
+            pendientes.append({"id": -equipo.id, "concepto": "Inscripción", "monto": float(equipo.monto_pagado), "partido": None, "observaciones": equipo.observaciones})
     # Arbitrajes del equipo en partidos de este torneo (solo si el equipo sigue siendo local o visitante)
     filas = (
         db.query(PartidoArbitraje, Partido, Jornada)

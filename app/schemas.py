@@ -135,6 +135,8 @@ class EquipoCreate(BaseModel):
     inscripcion_pagada: Optional[bool] = False
     monto_pagado: Optional[float] = None
     fecha_pago_inscripcion: Optional[datetime] = None
+    metodo: Optional[Literal["Efectivo", "Transferencia", "Tarjeta", "Otro"]] = None
+    observaciones: Optional[str] = None
     mostrar_publico: Optional[bool] = True
     permite_edicion_jugadores: Optional[bool] = True
 
@@ -146,6 +148,8 @@ class EquipoUpdate(BaseModel):
     inscripcion_pagada: Optional[bool] = None
     monto_pagado: Optional[float] = None
     fecha_pago_inscripcion: Optional[datetime] = None
+    metodo: Optional[Literal["Efectivo", "Transferencia", "Tarjeta", "Otro"]] = None
+    observaciones: Optional[str] = None
     mostrar_publico: Optional[bool] = None
     permite_edicion_jugadores: Optional[bool] = None
 
@@ -161,6 +165,8 @@ class EquipoResponse(BaseModel):
     inscripcion_pagada: bool
     monto_pagado: Optional[float]
     fecha_pago_inscripcion: Optional[datetime]
+    metodo: Optional[str] = None
+    observaciones: Optional[str] = None
     mostrar_publico: bool
     permite_edicion_jugadores: bool
     total_jugadores: Optional[int] = None

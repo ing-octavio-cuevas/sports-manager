@@ -74,6 +74,8 @@ class Equipo(Base):
     inscripcion_pagada = Column(Boolean, default=False)
     monto_pagado = Column(Numeric(10, 2), nullable=True)
     fecha_pago_inscripcion = Column(DateTime, nullable=True)
+    metodo = Column("metodo_pago_inscripcion", String(50), nullable=True)  # Efectivo, Transferencia, Tarjeta, Otro
+    observaciones = Column("observaciones_inscripcion", String(500), nullable=True)
     mostrar_publico = Column(Boolean, default=True)
     permite_edicion_jugadores = Column(Boolean, default=True)
 
