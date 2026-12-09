@@ -182,6 +182,7 @@ class PartidoArbitraje(Base):
     pagado = Column(Boolean, default=False)
     monto = Column(Numeric(10, 2), nullable=True)
     fecha_pago = Column(DateTime, nullable=True)
+    metodo = Column(String(50), nullable=True)  # Efectivo, Transferencia, Tarjeta, Otro
     observaciones = Column(String(500), nullable=True)
 
     # Relaciones

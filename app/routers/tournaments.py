@@ -942,7 +942,7 @@ def get_pagos(torneo_id: int, equipo_id: Optional[int] = None, db: Session = Dep
                 "concepto": "Arbitraje",
                 "monto": monto,
                 "fecha_pago": a.fecha_pago,
-                "metodo": None,
+                "metodo": a.metodo,
                 "partido": partido,
                 "observaciones": a.observaciones,
             })

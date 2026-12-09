@@ -3,7 +3,7 @@ Schemas Pydantic para validación de entrada/salida.
 """
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, field_validator
 
@@ -353,6 +353,7 @@ class PartidoArbitrajeUpdate(BaseModel):
     pagado: Optional[bool] = None
     monto: Optional[float] = None
     fecha_pago: Optional[datetime] = None
+    metodo: Optional[Literal["Efectivo", "Transferencia", "Tarjeta", "Otro"]] = None
     observaciones: Optional[str] = None
 
 
@@ -363,6 +364,7 @@ class PartidoArbitrajeResponse(BaseModel):
     pagado: bool
     monto: Optional[float]
     fecha_pago: Optional[datetime]
+    metodo: Optional[str] = None
     observaciones: Optional[str]
 
     model_config = {"from_attributes": True}

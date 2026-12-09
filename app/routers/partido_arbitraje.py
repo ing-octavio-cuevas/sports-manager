@@ -57,6 +57,8 @@ def update_arbitraje(arbitraje_id: int, data: PartidoArbitrajeUpdate, db: Sessio
         raise HTTPException(status_code=404, detail="Arbitraje no encontrado")
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(arbitraje, field, value)
+    if not arbitraje.pagado:
+        arbitraje.metodo = None
     db.commit()
     db.refresh(arbitraje)
     return arbitraje
