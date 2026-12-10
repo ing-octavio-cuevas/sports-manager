@@ -26,6 +26,8 @@ S3_BUCKET = os.getenv("S3_BUCKET", "")
 S3_REGION = os.getenv("S3_REGION", "us-east-1")
 S3_URL_BASE = f"https://{S3_BUCKET}.s3.{S3_REGION}.amazonaws.com" if S3_BUCKET else ""
 USE_S3 = bool(S3_BUCKET)  # Si no hay bucket configurado, guarda en local
+# URL publica de esta API; las imagenes subidas se sirven en {API_PUBLIC_URL}/{key}
+API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", "https://api.tornealo-sports-api.com").rstrip("/")
 
 # ─── JWT ─────────────────────────────────────────────────────
 

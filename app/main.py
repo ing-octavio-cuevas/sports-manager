@@ -10,7 +10,7 @@ from slowapi.errors import RateLimitExceeded
 import os
 
 from app.database import engine, Base
-from app.routers import tournaments, anfitriones, equipos, jugadores, jornadas, partidos, partido_arbitraje, partido_sets, asistencias, usuarios, auth, auditoria
+from app.routers import tournaments, anfitriones, equipos, jugadores, jornadas, partidos, partido_arbitraje, partido_sets, asistencias, usuarios, auth, auditoria, uploads, torneo_contenido
 from app.scheduler import start_scheduler, stop_scheduler
 
 # Logging: nivel INFO para ver el arranque del scheduler y los envíos de WhatsApp.
@@ -70,6 +70,10 @@ app.include_router(asistencias.router)
 app.include_router(usuarios.router)
 app.include_router(auth.router)
 app.include_router(auditoria.router)
+app.include_router(torneo_contenido.router)
+# POST /uploads/imagen y redirects publicos /{carpeta}/{nombre}: deben ir antes del mount /uploads
+app.include_router(uploads.router)
+app.include_router(uploads.public_router)
 
 # Servir archivos estáticos (fotos)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")

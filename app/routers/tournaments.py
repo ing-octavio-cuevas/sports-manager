@@ -11,6 +11,7 @@ from app.models import Torneo, TorneoUbicacion, Partido, Jornada, Equipo, Jugado
 from fastapi.security import HTTPAuthorizationCredentials
 from app.auth import require_role, get_current_user
 from app.config import ROL_ANFITRION, ROL_JUGADOR
+from app.storage import public_url, validar_key_existente, delete_key_if_orphan
 from app.schemas import (
     TorneoCreate,
     TorneoUpdate,
@@ -40,6 +41,13 @@ def _verificar_acceso_torneo(torneo, usuario):
     if ROL_ANFITRION in usuario.roles and ROL_JUGADOR not in usuario.roles:
         if torneo.anfitrion_id != usuario.anfitrion_id:
             raise HTTPException(status_code=403, detail="No tienes acceso a este torneo")
+
+
+def _imagen_ubicacion(ubicacion):
+    """URL publica de foto si existe; si no, el valor historico de imagen."""
+    if ubicacion is None:
+        return None
+    return public_url(ubicacion.foto) if ubicacion.foto else ubicacion.imagen
 
 
 def _calcular_asistencia_equipo(db, equipo, jugadores_equipo, partidos_jugados, jornadas, equipos_map, fecha_inicio):
@@ -295,6 +303,8 @@ def create_ubicacion(torneo_id: int, ubicacion: TorneoUbicacionCreate, db: Sessi
     if not torneo:
         raise HTTPException(status_code=404, detail="Torneo no encontrado")
     _verificar_acceso_torneo(torneo, usuario)
+    if ubicacion.foto:
+        validar_key_existente(ubicacion.foto, "ubicaciones")
     db_ubicacion = TorneoUbicacion(torneo_id=torneo_id, **ubicacion.model_dump())
     db.add(db_ubicacion)
     db.commit()
@@ -324,10 +334,17 @@ def update_ubicacion(torneo_id: int, ubicacion_id: int, ubicacion_data: TorneoUb
     ).first()
     if not ubicacion:
         raise HTTPException(status_code=404, detail="Ubicación no encontrada")
-    for field, value in ubicacion_data.model_dump(exclude_unset=True).items():
+    cambios = ubicacion_data.model_dump(exclude_unset=True)
+    foto_anterior = ubicacion.foto
+    cambia_foto = "foto" in cambios and cambios["foto"] != foto_anterior
+    if cambia_foto and cambios["foto"]:
+        validar_key_existente(cambios["foto"], "ubicaciones")
+    for field, value in cambios.items():
         setattr(ubicacion, field, value)
     db.commit()
     db.refresh(ubicacion)
+    if cambia_foto:
+        delete_key_if_orphan(db, foto_anterior)
     return ubicacion
 
 
@@ -383,8 +400,10 @@ def delete_ubicacion(torneo_id: int, ubicacion_id: int, db: Session = Depends(ge
     tiene_partidos = db.query(Partido).filter(Partido.ubicacion_id == ubicacion_id).first()
     if tiene_partidos:
         raise HTTPException(status_code=400, detail="No se puede eliminar, la ubicación tiene partidos asignados")
+    foto = ubicacion.foto
     db.delete(ubicacion)
     db.commit()
+    delete_key_if_orphan(db, foto)
 
 
 @router.get("/equipo/{equipo_uuid}/resultados", response_model=ResultadosEquipoPublicoResponse)
@@ -761,7 +780,7 @@ def get_torneo_resumen(request: Request, torneo_id: int, db: Session = Depends(g
                     ubicacion_nombre=ubic.nombre if ubic else None,
                     ubicacion_direccion=ubic.direccion if ubic else None,
                     ubicacion_url=ubic.ubicacion if ubic else None,
-                    ubicacion_imagen=ubic.imagen if ubic else None,
+                    ubicacion_imagen=_imagen_ubicacion(ubic),
                 ))
             rol = RolJornada(
                 jornada_numero=jornada_r.numero,
@@ -854,7 +873,7 @@ def get_rol_activo(torneo_id: int, db: Session = Depends(get_db), usuario=Depend
                 "estatus": p.estatus,
                 "puntos_local": p.puntos_local or 0,
                 "puntos_visitante": p.puntos_visitante or 0,
-                "cancha": {"id": u.id, "nombre": u.nombre, "direccion": u.direccion, "url": u.ubicacion, "imagen": u.imagen} if u else None,
+                "cancha": {"id": u.id, "nombre": u.nombre, "direccion": u.direccion, "url": u.ubicacion, "imagen": _imagen_ubicacion(u)} if u else None,
                 "local": _equipo(p.equipo_local_id),
                 "visitante": _equipo(p.equipo_visitante_id),
             })
@@ -1268,7 +1287,13 @@ def delete_torneo(torneo_id: int, db: Session = Depends(get_db), usuario=Depends
     if tiene_partidos:
         raise HTTPException(status_code=400, detail="No se puede eliminar, el torneo tiene partidos")
 
-    # Eliminar ubicaciones del torneo primero
+    # Keys de imagenes del torneo (se borran de S3 despues del commit si quedan huerfanas)
+    keys_imagenes = [u.foto for u in db.query(TorneoUbicacion).filter(TorneoUbicacion.torneo_id == torneo_id).all() if u.foto]
+    keys_imagenes += [a.imagen_url for a in torneo.avisos if a.imagen_url]
+    keys_imagenes += [i.imagen_url for i in torneo.informacion if i.imagen_url]
+    # Eliminar ubicaciones del torneo primero (avisos e informacion se eliminan por cascade del ORM)
     db.query(TorneoUbicacion).filter(TorneoUbicacion.torneo_id == torneo_id).delete()
     db.delete(torneo)
     db.commit()
+    for key in keys_imagenes:
+        delete_key_if_orphan(db, key)

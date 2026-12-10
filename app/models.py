@@ -2,7 +2,7 @@
 Modelos SQLAlchemy basados en los scripts SQL proporcionados.
 """
 
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, ForeignKey, Float, Numeric, JSON, UniqueConstraint, CheckConstraint, func
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, ForeignKey, Float, Numeric, JSON, UniqueConstraint, CheckConstraint, Index, Text, func
 from sqlalchemy.orm import relationship
 import uuid as uuid_lib
 
@@ -45,6 +45,8 @@ class Torneo(Base):
     equipos = relationship("Equipo", back_populates="torneo", cascade="all, delete-orphan")
     jornadas = relationship("Jornada", back_populates="torneo")
     partidos = relationship("Partido", back_populates="torneo")
+    avisos = relationship("TorneoAviso", back_populates="torneo", cascade="all, delete-orphan")
+    informacion = relationship("TorneoInformacion", back_populates="torneo", cascade="all, delete-orphan")
 
 
 class TorneoUbicacion(Base):
@@ -56,9 +58,38 @@ class TorneoUbicacion(Base):
     ubicacion = Column(String(500), nullable=True)
     direccion = Column(String(500), nullable=True)
     imagen = Column(String(500), nullable=True)
+    foto = Column(String(255), nullable=True)  # Key en S3 (ubicaciones/...)
 
     # Relación inversa
     torneo = relationship("Torneo", back_populates="ubicaciones")
+
+
+class TorneoAviso(Base):
+    __tablename__ = "torneo_avisos"
+    __table_args__ = (Index("ix_torneo_avisos_torneo_orden", "torneo_id", "orden"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    torneo_id = Column(Integer, ForeignKey("torneo.id", ondelete="CASCADE"), nullable=False)
+    titulo = Column(String(120), nullable=True)
+    descripcion = Column(Text, nullable=False)
+    imagen_url = Column(String(500), nullable=True)
+    orden = Column(Integer, nullable=False, default=1)
+
+    torneo = relationship("Torneo", back_populates="avisos")
+
+
+class TorneoInformacion(Base):
+    __tablename__ = "torneo_informacion"
+    __table_args__ = (Index("ix_torneo_informacion_torneo_orden", "torneo_id", "orden"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    torneo_id = Column(Integer, ForeignKey("torneo.id", ondelete="CASCADE"), nullable=False)
+    titulo = Column(String(120), nullable=True)
+    descripcion = Column(Text, nullable=False)
+    imagen_url = Column(String(500), nullable=True)
+    orden = Column(Integer, nullable=False, default=1)
+
+    torneo = relationship("Torneo", back_populates="informacion")
 
 
 class Equipo(Base):

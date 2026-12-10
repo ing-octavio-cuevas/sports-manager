@@ -5,7 +5,7 @@ Schemas Pydantic para validación de entrada/salida.
 from datetime import date, datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 # ─── Anfitrion ───────────────────────────────────────────────
@@ -29,12 +29,14 @@ class TorneoUbicacionCreate(BaseModel):
     nombre: Optional[str] = None
     ubicacion: Optional[str] = None
     direccion: Optional[str] = None
+    foto: Optional[str] = Field(None, max_length=255)
 
 
 class TorneoUbicacionUpdate(BaseModel):
     nombre: Optional[str] = None
     ubicacion: Optional[str] = None
     direccion: Optional[str] = None
+    foto: Optional[str] = Field(None, max_length=255)
 
 
 class TorneoUbicacionResponse(BaseModel):
@@ -44,6 +46,7 @@ class TorneoUbicacionResponse(BaseModel):
     ubicacion: Optional[str]
     direccion: Optional[str]
     imagen: Optional[str] = None
+    foto: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -1017,3 +1020,105 @@ class PagosResponse(BaseModel):
     resumen: PagosResumen
     pagados: list[PagoPagado] = []
     pendientes: list[PagoPendiente] = []
+
+
+# ─── Avisos e Información del torneo ─────────────────────────────
+def _validar_imagen_url(v, carpeta: str):
+    """Acepta null, una URL https:// o una key con la carpeta indicada."""
+    if v is None:
+        return v
+    if v.startswith("https://") and len(v) > len("https://"):
+        return v
+    if v.startswith(f"{carpeta}/") and len(v) > len(carpeta) + 1:
+        return v
+    raise ValueError(f"imagen_url debe ser una URL https:// o una key que empiece con {carpeta}/")
+
+
+class AvisoCreate(BaseModel):
+    titulo: Optional[str] = Field(None, max_length=120)
+    descripcion: str = Field(min_length=1, max_length=2000)
+    imagen_url: Optional[str] = Field(None, max_length=500)
+    orden: Optional[int] = None
+
+    @field_validator("imagen_url")
+    @classmethod
+    def _imagen(cls, v):
+        return _validar_imagen_url(v, "avisos")
+
+
+class AvisoUpdate(BaseModel):
+    titulo: Optional[str] = Field(None, max_length=120)
+    descripcion: Optional[str] = Field(None, min_length=1, max_length=2000)
+    imagen_url: Optional[str] = Field(None, max_length=500)
+    orden: Optional[int] = None
+
+    @field_validator("imagen_url")
+    @classmethod
+    def _imagen(cls, v):
+        return _validar_imagen_url(v, "avisos")
+
+    @field_validator("descripcion", "orden", mode="before")
+    @classmethod
+    def _no_nulo(cls, v):
+        if v is None:
+            raise ValueError("No puede ser null")
+        return v
+
+
+class AvisoResponse(BaseModel):
+    id: int
+    titulo: Optional[str] = None
+    descripcion: str
+    imagen_url: Optional[str] = None
+    orden: int
+    model_config = {"from_attributes": True}
+
+
+class ListaAvisosResponse(BaseModel):
+    torneo_id: int
+    avisos: list[AvisoResponse]
+
+
+class InformacionCreate(BaseModel):
+    titulo: Optional[str] = Field(None, max_length=120)
+    descripcion: str = Field(min_length=1, max_length=5000)
+    imagen_url: Optional[str] = Field(None, max_length=500)
+    orden: Optional[int] = None
+
+    @field_validator("imagen_url")
+    @classmethod
+    def _imagen(cls, v):
+        return _validar_imagen_url(v, "notas")
+
+
+class InformacionUpdate(BaseModel):
+    titulo: Optional[str] = Field(None, max_length=120)
+    descripcion: Optional[str] = Field(None, min_length=1, max_length=5000)
+    imagen_url: Optional[str] = Field(None, max_length=500)
+    orden: Optional[int] = None
+
+    @field_validator("imagen_url")
+    @classmethod
+    def _imagen(cls, v):
+        return _validar_imagen_url(v, "notas")
+
+    @field_validator("descripcion", "orden", mode="before")
+    @classmethod
+    def _no_nulo(cls, v):
+        if v is None:
+            raise ValueError("No puede ser null")
+        return v
+
+
+class InformacionResponse(BaseModel):
+    id: int
+    titulo: Optional[str] = None
+    descripcion: str
+    imagen_url: Optional[str] = None
+    orden: int
+    model_config = {"from_attributes": True}
+
+
+class ListaInformacionResponse(BaseModel):
+    torneo_id: int
+    informacion: list[InformacionResponse]
